@@ -193,7 +193,55 @@ def problem_lines(findings):
     return lines
 
 
-def format_report(findings, source_name):
+def clean_rows(header, rows):
+    """Return (new_header, new_rows, repairs) with structural repairs applied.
+
+    Repairs: header cells trimmed, empty header names replaced with
+    column_N, repeated header names made unique with a numeric suffix,
+    short rows padded with empty fields, long rows truncated, and every
+    data cell trimmed. Values themselves are never changed or invented,
+    and duplicate rows are left in place.
+    """
+    repairs = Counter()
+    new_header = []
+    seen = Counter()
+    for i, name in enumerate(header):
+        h = name.strip()
+        if h != name:
+            repairs["Header cells trimmed"] += 1
+        if not h:
+            h = "column_%d" % (i + 1)
+            repairs["Empty header names replaced"] += 1
+        seen[h] += 1
+        if seen[h] > 1:
+            h = "%s_%d" % (h, seen[h])
+            repairs["Duplicate header names made unique"] += 1
+        new_header.append(h)
+
+    width = len(new_header)
+    new_rows = []
+    for row in rows:
+        fixed = list(row)
+        if len(fixed) < width:
+            fixed = fixed + [""] * (width - len(fixed))
+            repairs["Ragged rows padded"] += 1
+        elif len(fixed) > width:
+            fixed = fixed[:width]
+            repairs["Ragged rows truncated"] += 1
+        trimmed = [c.strip() for c in fixed]
+        repairs["Cells trimmed"] += sum(1 for a, b in zip(fixed, trimmed) if a != b)
+        new_rows.append(trimmed)
+    return new_header, new_rows, repairs
+
+
+def write_cleaned(path, header, rows):
+    with open(path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle, delimiter=",", lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(rows)
+
+
+def format_report(findings, source_name, repairs=None):
     lines = ["CSV health report for %s" % source_name]
     if findings["empty_file"]:
         lines.append("The file has no rows.")
@@ -216,6 +264,13 @@ def format_report(findings, source_name):
         lines.extend("- " + p for p in problems)
     else:
         lines.append("No problems found.")
+    if repairs is not None:
+        lines.append("")
+        if repairs:
+            lines.append("Repairs made:")
+            lines.extend("- %s: %d" % (k, v) for k, v in repairs.items() if v)
+        else:
+            lines.append("No repairs were needed.")
     return "\n".join(lines)
 
 
@@ -230,11 +285,32 @@ def main(argv=None):
         action="store_true",
         help="Print the health report (the diagnosis is printed either way)",
     )
+    parser.add_argument(
+        "--fix",
+        metavar="OUTPUT",
+        help="Write a cleaned copy of the file to OUTPUT and list every repair in the report",
+    )
     args = parser.parse_args(argv)
 
     text, info = read_file(args.input)
     findings = analyze(text, info)
-    print(format_report(findings, args.input))
+    repairs = None
+    if args.fix:
+        if findings["empty_file"]:
+            print("Nothing to fix: the file has no rows.", file=sys.stderr)
+            return 1
+        repairs = Counter()
+        if info["bom"]:
+            repairs["Byte order mark removed"] += 1
+        if findings["delimiter"] != ",":
+            repairs["Delimiter normalized to comma"] += 1
+        endings = findings["line_endings"]
+        if endings["CRLF"] or endings["CR"]:
+            repairs["Line endings normalized to LF"] += 1
+        new_header, new_rows, row_repairs = clean_rows(findings["header"], findings["rows"])
+        repairs.update(row_repairs)
+        write_cleaned(args.fix, new_header, new_rows)
+    print(format_report(findings, args.input, repairs))
     return 0
 
 
