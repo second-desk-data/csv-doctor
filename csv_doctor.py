@@ -67,11 +67,21 @@ def line_ending_counts(text):
 
 def detect_delimiter(text):
     sample = text[:8192]
+    delimiter = None
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=DELIMITER_CANDIDATES)
-        return dialect.delimiter
+        delimiter = dialect.delimiter
     except csv.Error:
-        return ","
+        delimiter = None
+    lines = text.splitlines()
+    first_line = lines[0] if lines else ""
+    if delimiter is None or (first_line and delimiter not in first_line):
+        # The sniffer can be fooled by ragged rows. Fall back to whichever
+        # candidate actually appears most often in the header line.
+        counts = {d: first_line.count(d) for d in DELIMITER_CANDIDATES}
+        best = max(counts, key=counts.get)
+        delimiter = best if counts[best] > 0 else ","
+    return delimiter
 
 
 def analyze(text, info):
@@ -83,7 +93,7 @@ def analyze(text, info):
     delimiter = detect_delimiter(text)
     findings["delimiter"] = delimiter
 
-    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
     raw_rows = list(reader)
     findings["blank_lines"] = sum(1 for r in raw_rows if len(r) == 0)
     rows = [r for r in raw_rows if len(r) > 0]

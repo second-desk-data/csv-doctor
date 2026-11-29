@@ -64,18 +64,19 @@ Line endings: LF 5
 
 Problems found:
 - Duplicate header names: "name" appears 2 times
-- Ragged rows: 1 row with too few fields (row 4), 1 row with too many fields (row 5)
-- Whitespace: 2 cells have leading or trailing spaces
+- Ragged rows: 1 row(s) with too few fields (rows 4)
+- Ragged rows: 1 row(s) with too many fields (rows 5)
+- Whitespace: 3 cells have leading or trailing spaces
 - Empty cells: 1
 - Missing value spellings: "NA" x1
 
 Repairs made:
-- Delimiter normalized to comma: 1 file
-- Header cells trimmed: 1
+- Delimiter normalized to comma: 1
 - Duplicate header names made unique: 1
+- Header cells trimmed: 1
+- Cells trimmed: 2
 - Ragged rows padded: 1
 - Ragged rows truncated: 1
-- Cells trimmed: 1
 ```
 
 After, cleaned.csv:
@@ -90,7 +91,7 @@ Dan Ortiz,Dan Ortiz,Shelbyville
 
 ## Limits, stated honestly
 
-- Delimiter detection reads the first part of the file and uses the csv module sniffer. A very small or very unusual file can fool it, and the fallback is comma.
+- Delimiter detection reads the first part of the file and uses the csv module sniffer, with a fallback that counts candidate delimiters in the header line. A very small or very unusual file can still fool it, and the final fallback is comma.
 - Type checks are a rough guide. A column of ZIP codes can look numeric, a column of yes and no answers is reported as boolean, and dates are only recognized in year month day order. Mixed type warnings are worth a look, not a verdict.
 - Missing value spellings are matched from a fixed list. A spelling the list does not know will be treated as real data.
 - A file that is not valid UTF-8 and has no byte order mark is read as latin-1 so the diagnosis can continue. The report says when that happens. The cleaned copy is written as UTF-8, which can change how accented characters were stored in the original.
